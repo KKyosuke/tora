@@ -13,9 +13,9 @@ const MAX_BYTES: u64 = 64 * 1024;
 /// `whoami` for the selected profile plus the SSO token expiry. Never logs in.
 pub(super) fn run(profile: &str, settings: &Settings) -> io::Result<()> {
     let make_command = || super::explicit_command(profile, settings);
-    let output = super::caller_identity(make_command())?;
-    let report = if super::authenticated(profile, &output)? {
-        Some(super::describe_identity(
+    let output = super::auth::caller_identity(make_command())?;
+    let report = if super::auth::authenticated(profile, &output)? {
+        Some(super::auth::describe_identity(
             profile,
             &output,
             make_command,

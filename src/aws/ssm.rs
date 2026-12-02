@@ -51,8 +51,8 @@ pub(super) fn run(
         check_target(target)?;
     }
     require_plugin()?;
-    let profile = super::resolve_profile(profile, settings)?;
-    super::ensure_login(&profile, settings, no_browser, use_device_code)?;
+    let profile = super::profile::resolve_profile(profile, settings)?;
+    super::auth::ensure_login(&profile, settings, no_browser, use_device_code)?;
     let target = match target {
         Some(target) => target,
         None => select_target(&profile, settings)?,
