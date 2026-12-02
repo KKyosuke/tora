@@ -242,12 +242,12 @@ const USE_FUNCTION: &str = r#"function tora-use {
         case $_tora_use_arg in
             --) _tora_use_end=1 ;;
             -h|--help)
-                printf '%s\n' 'Usage: tora-use [--select] [--no-browser] [--use-device-code] [PROFILE]' \
+                printf '%s\n' 'Usage: tora-use [-s|--select] [--no-browser] [--use-device-code] [PROFILE]' \
                     'Switch this shell to an AWS profile, logging in through SSO only when needed.' \
                     'Without PROFILE, select one interactively. On failure nothing is changed.'
                 return
                 ;;
-            --select) _tora_use_select= ;;
+            -s|--select) _tora_use_select= ;;
             -*) ;;
             *) _tora_use_select= ;;
         esac
@@ -271,11 +271,11 @@ const BASH_USE_COMPLETION: &str = r#"_tora_use_complete() {
     if [[ $cur == -* ]]; then
         while IFS= read -r word; do
             [[ -n $word ]] && COMPREPLY+=("$word")
-        done <<< "$(compgen -W '--select --no-browser --use-device-code --help' -- "$cur")"
+        done <<< "$(compgen -W '-s --select --no-browser --use-device-code --help' -- "$cur")"
         return 0
     fi
     for word in "${COMP_WORDS[@]:1:COMP_CWORD-1}"; do
-        [[ $word == --select ]] && return 0
+        [[ $word == -s || $word == --select ]] && return 0
     done
     while IFS= read -r word; do
         if [[ -n $word && $word == "$cur"* ]]; then
@@ -292,12 +292,12 @@ const ZSH_USE_COMPLETION: &str = r#"_tora_use() {
     local expl
     if [[ ${words[CURRENT]} == -* ]]; then
         local -a options
-        options=(--select --no-browser --use-device-code --help)
+        options=(-s --select --no-browser --use-device-code --help)
         _wanted options expl option compadd -a options
         return
     fi
-    # --select replaces the profile argument.
-    (( ${${(@)words[2,CURRENT-1]}[(I)--select]} )) && return 1
+    # -s / --select replaces the profile argument.
+    (( ${${(@)words[2,CURRENT-1]}[(I)-s]} || ${${(@)words[2,CURRENT-1]}[(I)--select]} )) && return 1
     local -a profiles
     profiles=("${(@f)$(command tora __complete-aws-profiles -- aws sso "${(@)words[2,CURRENT-1]}" 2>/dev/null)}")
     profiles=("${(@)profiles:#}")
@@ -590,8 +590,10 @@ mod tests {
             &["aws", "tunnel"],
             &["aws", "tunnel", "-t", "i-0aaa", "--remote", "db:5432"],
             &["aws", "exec", "--login"],
+            &["aws", "exec", "-l"],
             &["aws", "exec", "--login", "--no-browser"],
             &["doctor", "--profile"],
+            &["doctor", "-p"],
             &["config", "set", "aws.profile"],
         ] {
             assert!(at(words), "{words:?}");
@@ -608,7 +610,10 @@ mod tests {
             &["aws", "help"],
             &["help", "aws", "sso"],
             &["update", "--version"],
+            &["update", "-v"],
             &["completion", "install", "--path"],
+            &["completion", "install", "-p"],
+            &["completion", "install", "-s"],
             &["aws", "whoami", "dev"],
             &["aws", "status", "dev"],
             &["aws", "tunnel", "dev"],
@@ -617,6 +622,7 @@ mod tests {
             &["aws", "logout"],
             &["doctor"],
             &["doctor", "--profile", "dev"],
+            &["doctor", "-p", "dev"],
             &["doctor", "--profile=dev"],
             &["config", "set"],
             &["config", "set", "aws.region"],
@@ -624,6 +630,7 @@ mod tests {
             &["config", "get"],
             &["config", "unset", "aws.profile"],
             &["aws", "exec", "--login", "dev", "--"],
+            &["aws", "exec", "-l", "dev", "--"],
         ] {
             assert!(!at(words), "{words:?}");
         }

@@ -278,6 +278,7 @@ fn profile_request_lists_profiles_only_before_the_command_separator() {
         &["aws", "sso"][..],
         &["aws", "exec"],
         &["aws", "sso", "--select"],
+        &["aws", "sso", "-s"],
     ] {
         let output = profile_request(&path, words);
         success(&output);
@@ -448,6 +449,7 @@ fn tora_use_failure_or_cancellation_leaves_the_environment_unchanged() {
 if TEST_EXPIRED=1 TEST_LOGIN_STATUS=4 tora-use dev; then echo changed; else echo "login=$?"; fi
 if tora-use <<< q; then echo changed; else echo "cancel=$?"; fi
 if tora-use --select dev; then echo changed; else echo "usage=$?"; fi
+if tora-use -s dev; then echo changed; else echo "short=$?"; fi
 if PATH=/nonexistent tora-use dev; then echo changed; else echo "missing=$?"; fi
 tora-use --help | head -n 1
 printf 'profile=%s key=%s\n' "$AWS_PROFILE" "$AWS_ACCESS_KEY_ID""#,
@@ -456,8 +458,8 @@ printf 'profile=%s key=%s\n' "$AWS_PROFILE" "$AWS_ACCESS_KEY_ID""#,
         };
         assert_eq!(
             stdout(&output),
-            "login=1\ncancel=1\nusage=2\nmissing=127\n\
-             Usage: tora-use [--select] [--no-browser] [--use-device-code] [PROFILE]\n\
+            "login=1\ncancel=1\nusage=2\nshort=2\nmissing=127\n\
+             Usage: tora-use [-s|--select] [--no-browser] [--use-device-code] [PROFILE]\n\
              profile=old key=key\n",
             "{shell}"
         );
@@ -476,12 +478,18 @@ fn tora_use_without_a_profile_selects_one_instead_of_reusing_the_environment() {
             r#"export AWS_PROFILE=default
 tora-use --no-browser <<< 2
 printf 'profile=%s\n' "$AWS_PROFILE"
+tora-use -s <<< 2
+printf 'profile=%s\n' "$AWS_PROFILE"
 tora-use -- '-odd' >/dev/null 2>&1
 printf 'profile=%s\n' "$AWS_PROFILE""#,
         ) else {
             continue;
         };
-        assert_eq!(stdout(&output), "profile=dev\nprofile=-odd\n", "{shell}");
+        assert_eq!(
+            stdout(&output),
+            "profile=dev\nprofile=default\nprofile=-odd\n",
+            "{shell}"
+        );
         assert!(String::from_utf8_lossy(&output.stderr).contains("Select AWS profile"));
     }
 }
@@ -500,14 +508,16 @@ reply tora-use de
 reply tora-use --no-browser ''
 reply tora-use dev ''
 reply tora-use --no
-reply tora-use --select ''"#,
+reply tora-use -s
+reply tora-use --select ''
+reply tora-use -s ''"#,
     ) else {
         return;
     };
     assert_eq!(
         stdout(&output),
         "complete -F _tora_use_complete tora-use\n\
-         [default][dev][dev\\ admin]\n[default][dev][dev\\ admin]\n[]\n[--no-browser]\n[]\n"
+         [default][dev][dev\\ admin]\n[default][dev][dev\\ admin]\n[]\n[--no-browser]\n[-s]\n[]\n[]\n"
     );
     if let Some(output) = use_shell(&f, "zsh", &path, "print -r -- ${_comps[tora-use]}") {
         assert_eq!(stdout(&output), "_tora_use\n");

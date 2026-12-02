@@ -113,22 +113,22 @@ PATH で扱えないコロン・改行を含む配置先は使用できません
 ```sh
 tora --help
 tora --version
-tora update --check               # 更新せずに現在と最新版を比較
+tora update --check               # 更新せずに現在と最新版を比較（-c でも可）
 tora update                       # 最新の安定版を導入
-tora update --version v0.1.0       # 指定版を導入（再インストール・ダウングレードも可）
+tora update --version v0.1.0       # 指定版を導入（再インストール・ダウングレードも可、-v でも可）
 tora completion zsh               # 補完スクリプトを標準出力へ
 ```
 
 `update` は `TORA_HOME/bin/tora`（既定は `~/.tora/bin/tora`）から実行してください。
 ソースビルドや別の配置先のバイナリは自己更新を拒否します。
 更新時は実行中のバイナリに埋め込んだインストーラーを使います。
-`update --check` はソースビルドからも利用でき、インストール先の作成・ロック取得・
+`update -c` / `--check` はソースビルドからも利用でき、インストール先の作成・ロック取得・
 バイナリのダウンロードを行いません。最新版への HTTPS リクエストには `curl` を使います。
 最新版と同じ場合・手元の方が新しい場合も区別して表示します。通信エラーや
 未公開リリースは終了コード1、確認成功は更新の有無にかかわらず0です。
-`--check` と `--version` は併用できません。
+`-c` / `--check` と `-v` / `--version` は併用できません。
 
-環境変数 `TORA_VERSION` は `tora update` では無視し、指定には `--version` を使います。
+環境変数 `TORA_VERSION` は `tora update` では無視し、指定には `-v` / `--version` を使います。
 
 <details>
 <summary>更新の検証・ロックの仕組み</summary>
@@ -148,7 +148,7 @@ tora completion zsh               # 補完スクリプトを標準出力へ
 
 ```sh
 tora doctor                       # 複数の問題と修復手順をまとめて表示
-tora doctor --profile dev         # 指定プロファイルの認証を確認
+tora doctor --profile dev         # 指定プロファイルの認証を確認（-p でも可）
 tora config                       # 保存先と設定済みの既定値を表示
 tora config set aws.profile dev
 tora config set aws.region ap-northeast-1
@@ -160,7 +160,7 @@ tora config unset aws.region
 Bash/Zsh の補完設定、AWS CLI v2、STS による実際の認証状態を確認します。
 問題があっても残りの診断を続け、すべて正常なら終了コード0、要対応なら1を返します。
 自動修復・SSO ログインは行いません。AWS CLI 自身の認証情報の更新は通常どおり行われます。
-`--profile` または既定のプロファイル（環境変数・`aws.profile`）があれば、認証の結果に
+`-p` / `--profile` または既定のプロファイル（環境変数・`aws.profile`）があれば、認証の結果に
 `tora aws status` と同じ SSO トークンの期限と残り時間を加えます。期限切れは認証の項目 1 件として
 要対応になり、判定できない場合は `unknown` と表示して失敗にはしません。
 補完は `tora completion install` が保存したカスタムパスにも対応します。
@@ -176,11 +176,11 @@ tora が AWS の設定ファイルを書き換えるのは、明示的に実行�
 他の設定変更が動作していないことを確認して空のディレクトリを削除してください。
 
 プロファイルの優先順位は、明示した引数 → `AWS_PROFILE` → `AWS_DEFAULT_PROFILE` →
-`aws.profile` の保存値です。SSO と exec はすべて未設定なら選択メニューを表示します。
-`aws sso --select` は環境変数と保存値を無視して選び直します。
+`aws.profile` の保存値です。SSO・exec・status・ssm・tunnel はすべて未設定なら選択メニューを表示します。
+`-s` / `--select` は環境変数と保存値を無視して選び直します。
 リージョンは `AWS_REGION` → `AWS_DEFAULT_REGION` → `aws.region` の保存値 →
 AWS CLI 側の設定の順です。選んだリージョンは子プロセス・認証用シェル・
-`--export` の出力にも反映します。親シェルの環境は変更しません。
+`-e` / `--export` の出力にも反映します。親シェルの環境は変更しません。
 
 ### AWS の接続先確認とログアウト
 
@@ -209,7 +209,7 @@ tora completion install
 
 親プロセス名から Zsh / Bash を判定し、判定できなければ `$SHELL` を参照します。
 どちらでも判定できない場合は選択メニューを表示します。ラッパーや別のシェル経由で
-起動する場合は `--shell zsh` / `--shell bash` で対象を明示できます。
+起動する場合は `-s zsh` / `--shell zsh` または `-s bash` / `--shell bash` で対象を明示できます。
 
 1. 既存の tora 補完設定を確認します。
 2. 未設定なら保存先を尋ねます。Enter で既定の `$TORA_HOME/completions/zsh` または
@@ -236,7 +236,7 @@ Zsh では説明も表示できます。現在のシェルで有効にするコ�
 Zsh / Bash では、プロファイルを指定する位置で Tab を押すと
 `aws configure list-profiles` で得られるプロファイル名を補完します。対象は
 `tora aws sso` / `tora aws exec` / `tora aws whoami` / `tora aws status` のプロファイル引数、
-`tora doctor --profile`、`tora config set aws.profile` の値です。`tora aws exec` の
+`tora doctor -p` / `--profile`、`tora config set aws.profile` の値です。`tora aws exec` の
 `--` より後（実行するコマンド）では補完しません。AWS CLI が見つからない・失敗した場合は
 エラーを表示せず、プロファイル名の候補を出さないだけです。Tab のたびに AWS CLI を呼ぶため、
 候補の表示までに少し時間がかかることがあります。
@@ -254,14 +254,14 @@ fish / powershell / elvish はプロファイル名の補完に対応してい�
 
 ```sh
 tora completion install --shell zsh --path ~/.config/tora/completion.zsh
-# 自動化用。対象シェルを指定し、表示される変更を承認する場合のみ使用
+# 自動化用。対象シェルを指定し、表示される変更を承認する場合のみ使用（-s / -p / -y も利用可能）
 tora completion install --shell bash --yes
 # 既存の補完スクリプト出力も利用可能（fish / powershell / elvish にも対応）
 tora completion zsh
 ```
 
-`--path` で移動した場合は管理ブロックの参照先を更新し、古いファイルは残します。
-非対話実行では `--shell` と `--yes` が必要です。
+`-p` / `--path` で移動した場合は管理ブロックの参照先を更新し、古いファイルは残します。
+非対話実行では `-s` / `--shell` と `-y` / `--yes` が必要です。
 
 ## AWS プロファイルと SSO
 
@@ -270,7 +270,7 @@ AWS CLI v2 を PATH に配置し、`aws configure sso` でプロファイルを�
 ```sh
 tora aws profiles                  # 設定済みプロファイルの一覧
 tora aws sso                       # 現在のプロファイルで認証確認 → 必要ならログイン → シェル
-tora aws sso --select              # プロファイルを選び直して認証用シェルへ
+tora aws sso -s                    # プロファイルを選び直して認証用シェルへ（--select と同じ）
 tora aws sso dev                   # プロファイルを指定して認証用シェルへ
 tora aws status                    # プロファイル・認証先・SSO 期限の残り時間を確認
 exit                              # 元のシェルに戻る
@@ -289,7 +289,7 @@ exit                              # 元のシェルに戻る
 標準入力がターミナルでない場合は番号選択になります（0 で手入力）。
 番号選択では `/dev` のように入力して検索、`/` で検索解除できます。
 プロファイルは引数、空でない `AWS_PROFILE`、空でない `AWS_DEFAULT_PROFILE` の順で決定し、
-`aws.profile` の保存値を続いて参照し、すべて未設定なら選択メニューを表示します。`--select` は環境変数と保存値を無視して
+`aws.profile` の保存値を続いて参照し、すべて未設定なら選択メニューを表示します。`-s` / `--select` は環境変数と保存値を無視して
 選択メニューを表示します（プロファイル引数との併用は不可）。
 
 SSO の認証確認またはログイン成功時と `aws exec` の実行直前に、選択したプロファイル名を
@@ -343,7 +343,7 @@ SSO expires: 2026-11-16T09:30:00Z (3h 12m remaining)
 `whoami` との違い: `status` は常にプロファイルを決めて（未設定なら選択メニュー）その認証で確認し、SSO トークンの期限と残り時間を追加で表示します。
 
 プロファイルは `tora aws sso` と同じ規則（引数、空でない `AWS_PROFILE`、空でない
-`AWS_DEFAULT_PROFILE`、`aws.profile` の保存値、いずれもなければ選択メニュー）で決定します。
+`AWS_DEFAULT_PROFILE`、`aws.profile` の保存値、いずれもなければ選択メニュー。`-s` / `--select` で選び直し可）で決定します。
 未ログイン・期限切れの場合は `tora aws sso` を案内して終了コード 1 で終了します。
 自動でログインはしません。
 
@@ -376,7 +376,7 @@ SSO トークンの期限後も、取得済みのロール認証情報が有効�
 
 ```sh
 tora aws prompt                                  # dev (52m)
-tora aws prompt --format '{profile}:{remaining}' # dev:52m
+tora aws prompt --format '{profile}:{remaining}' # dev:52m（-f でも可）
 ```
 
 | 状態 | 出力 |
@@ -392,7 +392,7 @@ tora aws prompt --format '{profile}:{remaining}' # dev:52m
 プロファイルは `tora aws status` と同じく、空でない `AWS_PROFILE`、`AWS_DEFAULT_PROFILE`、`aws.profile` の保存値の順で決めます
 （tora の設定ファイルが壊れている場合は保存値を使わず、エラーも表示しません）。
 保存値は tora のコマンドだけが使い、シェルで直接実行する `aws` には反映されない点に注意してください。
-`--format` では `{profile}` と `{remaining}`（判定できなければ空）を置き換えます。
+`-f` / `--format` では `{profile}` と `{remaining}`（判定できなければ空）を置き換えます。
 
 残り時間と `expired` の判定は `tora aws status` / `tora doctor` と同じく現在のアクセストークンの期限です。
 `sso-session` を使う設定では約 1 時間ごとに `expired` になりますが、SSO セッションが続く間は
@@ -495,7 +495,7 @@ fi
 unset tora_aws_env
 ```
 
-`--export` はシェルを起動せず、上記のアクセスキー環境変数を解除して
+`-e` / `--export` はシェルを起動せず、上記のアクセスキー環境変数を解除して
 `AWS_PROFILE` を設定する文を出力します。失敗時には何も出力しません。
 
 </details>
@@ -509,8 +509,8 @@ IAM Identity Center（SSO）でアクセスできるアカウントとロール�
 ```sh
 tora aws sync --dry-run            # 生成する内容を標準出力に表示（ファイルは変更しない）
 tora aws sync                      # 差分を表示し、確認後に書き込む
-tora aws sync --sso-session corp --region ap-northeast-1
-tora aws sync --yes                # 自動化用。表示される変更を承認する場合のみ使用
+tora aws sync --sso-session corp --region ap-northeast-1   # -r でも可
+tora aws sync --yes                # 自動化用。表示される変更を承認する場合のみ使用（-y でも可）
 ```
 
 ```ini
@@ -532,7 +532,7 @@ region = ap-northeast-1
 - プロファイル名は `<アカウント名>-<ロール名>` です。アカウント名の空白・記号・ASCII 以外の文字は
   `-` にまとめます（英数字・`_`・`.` は保持）。残らない場合はアカウント ID を使います。
   名前が同じになる別アカウントには `<アカウント名>-<アカウントID>-<ロール名>` を使います。
-- `region` は `--region`、未指定なら sso-session の `sso_region` です。
+- `region` は `-r` / `--region`、未指定なら sso-session の `sso_region` です。
 - sso-session が 1 つならそれを使い、複数ある場合は選択メニュー（非対話では `--sso-session` が必要）を表示します。
 - アカウント一覧は `aws sso list-accounts` / `aws sso list-account-roles` で取得します。
   SSO キャッシュのアクセストークンは `$TORA_HOME/tmp`（権限 700）の一時ファイル経由で AWS CLI に渡し、
@@ -544,8 +544,8 @@ region = ap-northeast-1
   同名のプロファイル（`[profile "名前"]` のような引用符付きも含む）があれば生成せず、
   スキップした名前を表示します。
   SSO で見えなくなったアカウント・ロールのプロファイルはブロックから削除されます。
-- 書き込み前に管理ブロックの差分を表示し、確認します（既定は「いいえ」）。`--yes` で確認を省略し、
-  ターミナルでない場合は `--yes` がなければ AWS に問い合わせる前に終了します。
+- 書き込み前に管理ブロックの差分を表示し、確認します（既定は「いいえ」）。`-y` / `--yes` で確認を省略し、
+  ターミナルでない場合は `-y` / `--yes` がなければ AWS に問い合わせる前に終了します。
 - `AWS_CONFIG_FILE` を尊重します。書き込みは同じディレクトリの一時ファイルから置き換え、
   確認中にファイルが変更された場合は書き込みません。既存の権限とシンボリックリンクは保持します。
   改行コードは既存ファイルに合わせ（1 行目が CRLF なら CRLF）、ブロック外の内容はバイト単位で変更しません。
@@ -559,11 +559,13 @@ region = ap-northeast-1
 tora aws exec dev -- terraform plan
 tora aws exec dev -- aws sts get-caller-identity
 tora aws exec -- terraform plan    # プロファイルを検索・選択して実行
-tora aws exec --login dev -- terraform plan    # 必要な場合だけ SSO ログインしてから実行
+tora aws exec -s -- terraform plan # 環境変数・保存値を無視してプロファイルを選び直す（--select と同じ）
+tora aws exec --login dev -- terraform plan    # 必要な場合だけ SSO ログインしてから実行（-l でも可）
 ```
 
 プロファイルを省略すると、`AWS_PROFILE` → `AWS_DEFAULT_PROFILE` → `aws.profile` の保存値 →
-選択メニューの順で決まります（[環境診断と設定](#環境診断と設定)）。`--login` でも同じです。
+選択メニューの順で決まります（[環境診断と設定](#環境診断と設定)）。`-s` / `--select` で
+環境変数と保存値を無視して選び直せます（プロファイル引数との併用は不可）。`-l` / `--login` でも同じです。
 
 `--` 以降をコマンドと引数として、そのまま実行します。シェルによる追加の解釈は行いません。
 子プロセスに `AWS_PROFILE` を設定し、認証用シェルと同じアクセスキー環境変数を解除します。
@@ -572,15 +574,15 @@ tora aws exec --login dev -- terraform plan    # 必要な場合だけ SSO ロ�
 シグナル終了もそのまま呼び出し元に伝わります。
 
 既定では既存の認証情報を使い、自動で SSO ログインは行いません。
-`--login` を付けると、実行前に `tora aws sso` と同じ方法で認証を確認します。
+`-l` / `--login` を付けると、実行前に `tora aws sso` と同じ方法で認証を確認します。
 有効ならそのまま実行し、未ログイン・期限切れなど既知の認証エラーの場合だけ
 `aws sso login` を実行します。その他のエラーやログイン失敗時は、コマンドを実行せずに
 0 以外で終了します。認証確認・ログインのメッセージは標準エラー出力へ書き出すため、
 子コマンドの標準出力はそのままパイプに渡せます。
 
-`--login`、`--no-browser`、`--use-device-code` は `--` より前に指定します
+`-s` / `--select`、`-l` / `--login`、`--no-browser`、`--use-device-code` は `--` より前に指定します
 （`--` 以降は子コマンドの引数です）。`--no-browser` / `--use-device-code` には
-`--login` が必要です。
+`-l` / `--login` が必要です。
 
 ```sh
 tora aws exec --login dev -- aws s3 ls | sort
@@ -608,7 +610,7 @@ tora aws ssm dev -t i-0123456789abcdef0   # 接続先を指定（一覧取得を
 AWS CLI v2 に加えて [Session Manager プラグイン](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html)
 （`session-manager-plugin`）が必要です。見つからない場合はログイン前に停止します。
 プロファイルの決定と認証は `tora aws sso` と同じです。認証情報が有効ならログインを省略し、
-必要な場合だけ SSO ログインします（`--select` / `--no-browser` / `--use-device-code` も同様）。
+必要な場合だけ SSO ログインします（`-s` / `--select` / `--no-browser` / `--use-device-code` も同様）。
 インスタンス ID はプロファイル引数ではなく `-t` / `--target` で指定します。
 
 一覧には `aws ssm describe-instance-information` で取得した、Session Manager 管理下の
@@ -648,7 +650,7 @@ Connect to localhost:5432 while the session runs; press Ctrl+C to stop.
 Session Manager のポート転送（`AWS-StartPortForwardingSessionToRemoteHost`）で、
 踏み台インスタンスから到達できるホスト（RDS など）へローカルポートを転送します。
 プロファイルの決定・認証・Session Manager プラグインの確認・インスタンスの選択は
-`tora aws ssm` と同じです（`--select` / `--no-browser` / `--use-device-code` も同様）。
+`tora aws ssm` と同じです（`-s` / `--select` / `--no-browser` / `--use-device-code` も同様）。
 
 - `-r` / `--remote HOST:PORT`: 転送先。ホスト名か IPv4 アドレスとポート（1-65535）を指定します。
   `-` で始まる値、空白・制御文字などを含む値は AWS を呼ぶ前に拒否します。

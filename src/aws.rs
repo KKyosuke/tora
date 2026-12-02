@@ -43,12 +43,14 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
         }
         AwsCommands::Exec {
             profile,
+            select,
             login,
             no_browser,
             use_device_code,
             command,
         } => {
-            let profile = resolve_profile(profile.or(settings.profile.clone()), &settings)?;
+            let profile =
+                resolve_profile(requested_profile(profile, select, &settings), &settings)?;
             if login {
                 ensure_login(&profile, &settings, no_browser, use_device_code)?;
             }
@@ -84,12 +86,8 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
             no_browser,
             use_device_code,
         } => {
-            let profile = if select {
-                None
-            } else {
-                profile.or(settings.profile.clone())
-            };
-            let profile = resolve_profile(profile, &settings)?;
+            let profile =
+                resolve_profile(requested_profile(profile, select, &settings), &settings)?;
             ensure_login(&profile, &settings, no_browser, use_device_code)?;
             history::remember(&profile);
             if export {
@@ -116,12 +114,13 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
             // Only the positional argument can be a mistyped instance ID; environment and
             // saved defaults are real profile names.
             ssm::check_profile_argument(profile.as_deref())?;
-            let profile = if select {
-                None
-            } else {
-                profile.or(settings.profile.clone())
-            };
-            ssm::run(profile, target, &settings, no_browser, use_device_code)
+            ssm::run(
+                requested_profile(profile, select, &settings),
+                target,
+                &settings,
+                no_browser,
+                use_device_code,
+            )
         }
         AwsCommands::Sync {
             sso_session,
@@ -151,13 +150,8 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
             use_device_code,
         } => {
             ssm::check_profile_argument(profile.as_deref())?;
-            let profile = if select {
-                None
-            } else {
-                profile.or(settings.profile.clone())
-            };
             tunnel::run(
-                profile,
+                requested_profile(profile, select, &settings),
                 target,
                 remote,
                 local,
@@ -166,10 +160,19 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
                 use_device_code,
             )
         }
-        AwsCommands::Status { profile } => {
-            let profile = resolve_profile(profile.or(settings.profile.clone()), &settings)?;
+        AwsCommands::Status { profile, select } => {
+            let profile =
+                resolve_profile(requested_profile(profile, select, &settings), &settings)?;
             status::run(&profile, &settings)
         }
+    }
+}
+
+fn requested_profile(profile: Option<String>, select: bool, settings: &Settings) -> Option<String> {
+    if select {
+        None
+    } else {
+        profile.or_else(|| settings.profile.clone())
     }
 }
 
