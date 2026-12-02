@@ -406,35 +406,46 @@ fn current_profile_is_reused_and_explicit_profile_wins() {
 
 #[test]
 fn select_ignores_current_profile() {
-    let f = Fixture::new();
-    let mut child = f
-        .command(&["sso", "--select"])
-        .env("AWS_PROFILE", "current")
-        .env("AWS_DEFAULT_PROFILE", "fallback")
-        .env("CHECK_STATUS", "0")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(b"2\n").unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("shell:-i:dev"));
-    assert!(f.calls().starts_with("configure\nlist-profiles\n"));
+    for flag in ["--select", "-s"] {
+        let f = Fixture::new();
+        let mut child = f
+            .command(&["sso", flag])
+            .env("AWS_PROFILE", "current")
+            .env("AWS_DEFAULT_PROFILE", "fallback")
+            .env("CHECK_STATUS", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"2\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{flag}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("shell:-i:dev"),
+            "{flag}"
+        );
+        assert!(
+            f.calls().starts_with("configure\nlist-profiles\n"),
+            "{flag}"
+        );
+    }
 }
 
 #[test]
 fn select_conflicts_with_explicit_profile() {
-    let f = Fixture::new();
-    assert!(
-        !f.command(&["sso", "dev", "--select"])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    assert!(f.calls().is_empty());
+    for flag in ["--select", "-s"] {
+        let f = Fixture::new();
+        assert!(
+            !f.command(&["sso", "dev", flag])
+                .output()
+                .unwrap()
+                .status
+                .success(),
+            "{flag}"
+        );
+        assert!(f.calls().is_empty(), "{flag}");
+    }
 }
 
 #[test]
@@ -588,9 +599,34 @@ fn exec_can_select_search_or_cancel_without_logging_in() {
 }
 
 #[test]
+fn exec_select_ignores_current_profile() {
+    for flag in ["--select", "-s"] {
+        let f = Fixture::new();
+        let mut child = f
+            .command(&["exec", flag, "--", "shell", "arg"])
+            .env("AWS_PROFILE", "current")
+            .env("AWS_DEFAULT_PROFILE", "fallback")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"2\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{flag}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("shell:arg:dev"),
+            "{flag}"
+        );
+        assert_eq!(f.calls(), "configure\nlist-profiles\n", "{flag}");
+    }
+}
+
+#[test]
 fn exec_login_reuses_valid_credentials_without_logging_in() {
     for args in [
         ["exec", "--login", "dev", "--", "shell", "arg"],
+        ["exec", "-l", "dev", "--", "shell", "arg"],
         ["exec", "dev", "--login", "--", "shell", "arg"],
     ] {
         let f = Fixture::new();
@@ -1031,6 +1067,34 @@ fn status_resolves_profile_like_sso() {
     assert_eq!(f.calls(), "configure\nlist-profiles\n");
 }
 
+#[test]
+fn status_select_ignores_current_profile() {
+    for flag in ["--select", "-s"] {
+        let f = Fixture::new();
+        let mut child = f
+            .command(&["status", flag])
+            .env("AWS_PROFILE", "current")
+            .env("AWS_DEFAULT_PROFILE", "fallback")
+            .env("CHECK_STATUS", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"2\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{flag}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).starts_with("Profile: dev\n"),
+            "{flag}"
+        );
+        assert!(
+            f.calls().starts_with("configure\nlist-profiles\n"),
+            "{flag}"
+        );
+    }
+}
+
 /// Runs `tora aws prompt`, asserting it succeeds silently and never calls AWS CLI.
 fn prompt(f: &Fixture, args: &[&str], envs: &[(&str, &str)]) -> String {
     let mut command = f.command(&["prompt"]);
@@ -1078,15 +1142,17 @@ fn prompt_shows_profile_and_sso_time_left_without_aws_cli() {
         "{stdout}"
     );
 
-    let stdout = prompt(
-        &f,
-        &["--format", "aws:{profile}/{remaining}"],
-        &[("AWS_PROFILE", "dev")],
-    );
-    assert!(
-        stdout.starts_with("aws:dev/") && stdout.ends_with("m\n"),
-        "{stdout}"
-    );
+    for flag in ["--format", "-f"] {
+        let stdout = prompt(
+            &f,
+            &[flag, "aws:{profile}/{remaining}"],
+            &[("AWS_PROFILE", "dev")],
+        );
+        assert!(
+            stdout.starts_with("aws:dev/") && stdout.ends_with("m\n"),
+            "{flag}: {stdout}"
+        );
+    }
 
     for (cache, expected) in [
         (

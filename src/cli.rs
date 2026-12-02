@@ -17,16 +17,16 @@ pub enum Commands {
     /// Check for updates or install a stable release
     Update {
         /// Release version, e.g. v0.1.0 (allows reinstall and downgrade)
-        #[arg(long, value_name = "VERSION")]
+        #[arg(long, short = 'v', value_name = "VERSION")]
         version: Option<String>,
         /// Compare versions without installing (also works with source builds)
-        #[arg(long, conflicts_with = "version")]
+        #[arg(long, short = 'c', conflicts_with = "version")]
         check: bool,
     },
     /// Diagnose installation, PATH, completion and AWS authentication
     Doctor {
         /// Check this AWS profile instead of the current credential environment
-        #[arg(long)]
+        #[arg(long, short = 'p')]
         profile: Option<String>,
     },
     /// Show or change tora defaults (does not modify AWS configuration files)
@@ -76,13 +76,13 @@ pub enum CompletionCommand {
     /// Install completion and its shell startup configuration
     Install {
         /// Override shell detection
-        #[arg(long, value_enum)]
+        #[arg(long, short = 's', value_enum)]
         shell: Option<InstallShell>,
         /// Completion loader file (default: $TORA_HOME/completions/<shell>)
-        #[arg(long)]
+        #[arg(long, short = 'p')]
         path: Option<std::path::PathBuf>,
         /// Accept the displayed changes without prompting (requires --shell)
-        #[arg(long, requires = "shell")]
+        #[arg(long, short = 'y', requires = "shell")]
         yes: bool,
     },
 }
@@ -108,13 +108,13 @@ pub enum AwsCommands {
         #[arg(long, value_name = "NAME")]
         sso_session: Option<String>,
         /// Region for generated profiles (default: the session's sso_region)
-        #[arg(long)]
+        #[arg(long, short = 'r')]
         region: Option<String>,
         /// Print the generated managed block without changing files
         #[arg(long, conflicts_with = "yes")]
         dry_run: bool,
         /// Apply the displayed changes without prompting (required without a terminal)
-        #[arg(long)]
+        #[arg(long, short = 'y')]
         yes: bool,
         /// Do not automatically open the browser when SSO login is needed
         #[arg(long)]
@@ -127,8 +127,11 @@ pub enum AwsCommands {
     Exec {
         /// Profile name; defaults to environment/config, otherwise an interactive menu
         profile: Option<String>,
+        /// Select a profile interactively, ignoring environment and saved defaults
+        #[arg(long, short = 's', conflicts_with = "profile")]
+        select: bool,
         /// Check authentication first and log in through SSO only when needed
-        #[arg(long)]
+        #[arg(long, short = 'l')]
         login: bool,
         /// Do not automatically open the browser
         #[arg(long, requires = "login")]
@@ -151,7 +154,7 @@ pub enum AwsCommands {
     )]
     Prompt {
         /// Output template with {profile} and {remaining} (empty when unknown)
-        #[arg(long, value_name = "TEMPLATE")]
+        #[arg(long, short = 'f', value_name = "TEMPLATE")]
         format: Option<String>,
     },
     /// List configured profiles using AWS CLI's configuration resolution
@@ -161,10 +164,10 @@ pub enum AwsCommands {
         /// Profile name; defaults to environment/config, otherwise a menu
         profile: Option<String>,
         /// Select a profile interactively, ignoring environment and saved defaults
-        #[arg(long, conflicts_with = "profile")]
+        #[arg(long, short = 's', conflicts_with = "profile")]
         select: bool,
         /// Print a Bash/Zsh export statement after authentication succeeds
-        #[arg(long = "export", conflicts_with = "no_shell")]
+        #[arg(long = "export", short = 'e', conflicts_with = "no_shell")]
         export: bool,
         /// Ensure authentication without opening a shell
         #[arg(long)]
@@ -184,7 +187,7 @@ pub enum AwsCommands {
         #[arg(long, short = 't', value_name = "ID")]
         target: Option<String>,
         /// Select a profile interactively, ignoring environment and saved defaults
-        #[arg(long, conflicts_with = "profile")]
+        #[arg(long, short = 's', conflicts_with = "profile")]
         select: bool,
         /// Do not automatically open the browser when SSO login is needed
         #[arg(long)]
@@ -207,7 +210,7 @@ pub enum AwsCommands {
         #[arg(long, short = 'l', value_name = "PORT", value_parser = clap::value_parser!(u16).range(1..))]
         local: Option<u16>,
         /// Select a profile interactively, ignoring environment and saved defaults
-        #[arg(long, conflicts_with = "profile")]
+        #[arg(long, short = 's', conflicts_with = "profile")]
         select: bool,
         /// Do not automatically open the browser when SSO login is needed
         #[arg(long)]
@@ -220,6 +223,9 @@ pub enum AwsCommands {
     Status {
         /// Profile name; defaults to AWS_PROFILE, AWS_DEFAULT_PROFILE or aws.profile, otherwise a menu
         profile: Option<String>,
+        /// Select a profile interactively, ignoring environment and saved defaults
+        #[arg(long, short = 's', conflicts_with = "profile")]
+        select: bool,
     },
 }
 
@@ -235,10 +241,170 @@ mod tests {
 
     #[test]
     fn update_version_is_explicit() {
+        for flag in ["--version", "-v"] {
+            assert!(matches!(
+                Cli::try_parse_from(["tora", "update", flag, "v0.2.0"]).unwrap().command,
+                Commands::Update { version: Some(v), check: false } if v == "v0.2.0"
+            ));
+        }
         assert!(matches!(
-            Cli::try_parse_from(["tora", "update", "--version", "v0.2.0"]).unwrap().command,
-            Commands::Update { version: Some(v), check: false } if v == "v0.2.0"
+            Cli::try_parse_from(["tora", "update", "-c"])
+                .unwrap()
+                .command,
+            Commands::Update {
+                version: None,
+                check: true
+            }
         ));
+        assert!(Cli::try_parse_from(["tora", "update", "-c", "-v", "v0.2.0"]).is_err());
         assert!(Cli::try_parse_from(["tora", "update", "--unknown"]).is_err());
+    }
+
+    #[test]
+    fn aws_select_accepts_short_flag() {
+        for flag in ["-s", "--select"] {
+            assert!(matches!(
+                Cli::try_parse_from(["tora", "aws", "sso", flag])
+                    .unwrap()
+                    .command,
+                Commands::Aws {
+                    command: AwsCommands::Sso {
+                        profile: None,
+                        select: true,
+                        ..
+                    }
+                }
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["tora", "aws", "ssm", flag])
+                    .unwrap()
+                    .command,
+                Commands::Aws {
+                    command: AwsCommands::Ssm {
+                        profile: None,
+                        select: true,
+                        ..
+                    }
+                }
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["tora", "aws", "tunnel", flag])
+                    .unwrap()
+                    .command,
+                Commands::Aws {
+                    command: AwsCommands::Tunnel {
+                        profile: None,
+                        select: true,
+                        ..
+                    }
+                }
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["tora", "aws", "status", flag])
+                    .unwrap()
+                    .command,
+                Commands::Aws {
+                    command: AwsCommands::Status {
+                        profile: None,
+                        select: true,
+                    }
+                }
+            ));
+            assert!(matches!(
+                Cli::try_parse_from(["tora", "aws", "exec", flag, "--", "env"])
+                    .unwrap()
+                    .command,
+                Commands::Aws {
+                    command: AwsCommands::Exec {
+                        profile: None,
+                        select: true,
+                        ..
+                    }
+                }
+            ));
+            for sub in ["sso", "ssm", "tunnel", "status"] {
+                assert!(Cli::try_parse_from(["tora", "aws", sub, "dev", flag]).is_err());
+            }
+            assert!(
+                Cli::try_parse_from(["tora", "aws", "exec", "dev", flag, "--", "env"]).is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn short_options_parse_across_subcommands() {
+        assert!(matches!(
+            Cli::try_parse_from(["tora", "doctor", "-p", "dev"])
+                .unwrap()
+                .command,
+            Commands::Doctor { profile: Some(p) } if p == "dev"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "tora",
+                "completion",
+                "install",
+                "-s",
+                "zsh",
+                "-p",
+                "/tmp/tora.zsh",
+                "-y"
+            ])
+            .unwrap()
+            .command,
+            Commands::Completion {
+                command: CompletionCommand::Install {
+                    shell: Some(InstallShell::Zsh),
+                    path: Some(p),
+                    yes: true,
+                }
+            } if p == std::path::Path::new("/tmp/tora.zsh")
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["tora", "aws", "sync", "-r", "ap-northeast-1", "-y"])
+                .unwrap()
+                .command,
+            Commands::Aws {
+                command: AwsCommands::Sync {
+                    region: Some(r),
+                    yes: true,
+                    ..
+                }
+            } if r == "ap-northeast-1"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["tora", "aws", "exec", "-sl", "--", "env"])
+                .unwrap()
+                .command,
+            Commands::Aws {
+                command: AwsCommands::Exec {
+                    profile: None,
+                    select: true,
+                    login: true,
+                    ..
+                }
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["tora", "aws", "prompt", "-f", "{profile}"])
+                .unwrap()
+                .command,
+            Commands::Aws {
+                command: AwsCommands::Prompt { format: Some(f) }
+            } if f == "{profile}"
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["tora", "aws", "sso", "-se"])
+                .unwrap()
+                .command,
+            Commands::Aws {
+                command: AwsCommands::Sso {
+                    profile: None,
+                    select: true,
+                    export: true,
+                    ..
+                }
+            }
+        ));
     }
 }
