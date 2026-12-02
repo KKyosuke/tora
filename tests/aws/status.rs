@@ -155,55 +155,96 @@ fn status_reports_unrelated_errors_and_does_not_echo_unsafe_profiles() {
 }
 
 #[test]
-fn status_resolves_profile_like_sso() {
+fn status_resolves_profile_and_ambient_credential_chain() {
+    // Explicit profile clears ambient credential env vars; bare `status` uses env/saved profile
+    // (preserving ambient credentials if set). Clear the fixture's dummy ambient keys when
+    // checking profile-based resolution.
+    let without_ambient = |mut cmd: std::process::Command| {
+        for name in [
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
+            "AWS_SECURITY_TOKEN",
+        ] {
+            cmd.env_remove(name);
+        }
+        cmd
+    };
+
     for (args, expected) in [
         (vec!["status"], "current"),
         (vec!["status", "explicit"], "explicit"),
     ] {
         let f = Fixture::new();
-        let output = f
-            .command(&args)
+        let mut cmd = f.command(&args);
+        if args.len() == 1 {
+            cmd = without_ambient(cmd);
+        }
+        let output = cmd
             .env("AWS_PROFILE", "current")
             .env("AWS_DEFAULT_PROFILE", "fallback")
             .env("CHECK_STATUS", "0")
             .output()
             .unwrap();
-        assert!(output.status.success());
         assert!(
-            String::from_utf8_lossy(&output.stdout).starts_with(&format!("Profile: {expected}\n"))
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
         );
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.starts_with(&format!("Profile: {expected}\n")),
+            "{stdout}"
+        );
+        assert!(stdout.contains("SSO expires: "), "{stdout}");
     }
+
     let f = Fixture::new();
-    let output = f
-        .command(&["status"])
+    let output = without_ambient(f.command(&["status"]))
         .env("AWS_PROFILE", "")
         .env("AWS_DEFAULT_PROFILE", "fallback")
         .env("CHECK_STATUS", "0")
         .output()
         .unwrap();
+    assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).starts_with("Profile: fallback\n"));
-    // Without environment variables, the saved default is used before the menu.
+
+    // Without environment variables, the saved default is used.
     let f = Fixture::new();
     fs::create_dir_all(f.0.join("tora")).unwrap();
     fs::write(f.0.join("tora/config"), "aws.profile=saved\n").unwrap();
-    let output = f
-        .command(&["status"])
+    let output = without_ambient(f.command(&["status"]))
         .env("CHECK_STATUS", "0")
         .output()
         .unwrap();
+    assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).starts_with("Profile: saved\n"));
     assert!(!f.calls().contains("list-profiles"));
+
+    // With no profile configured at all, `status` checks the default credential chain without
+    // prompting interactively (and omits the `SSO expires:` line).
     let f = Fixture::new();
-    let output = f.input(&["status"], "2\n");
-    assert!(String::from_utf8_lossy(&output.stdout).starts_with("Profile: dev\n"));
-    assert!(f.calls().starts_with("configure\nlist-profiles\n"));
-    let f = Fixture::new();
-    assert!(!f.input(&["status"], "q\n").status.success());
-    assert_eq!(f.calls(), "configure\nlist-profiles\n");
+    let output = without_ambient(f.command(&["status"]))
+        .env("CHECK_STATUS", "0")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.starts_with("Profile: default (credential chain)\n"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("SSO expires:"), "{stdout}");
+    assert!(!f.calls().contains("list-profiles"));
 }
 
 #[test]
-fn status_select_ignores_current_profile() {
+fn status_select_ignores_current_profile_and_can_cancel() {
     for flag in ["--select", "-s"] {
         let f = Fixture::new();
         let mut child = f
@@ -228,4 +269,7 @@ fn status_select_ignores_current_profile() {
             "{flag}"
         );
     }
+    let f = Fixture::new();
+    assert!(!f.input(&["status", "-s"], "q\n").status.success());
+    assert_eq!(f.calls(), "configure\nlist-profiles\n");
 }

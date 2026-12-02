@@ -16,7 +16,7 @@ fn sync_fixture() -> Fixture {
 }
 
 fn sync(f: &Fixture, args: &[&str]) -> Output {
-    f.command(&[&["sync"], args].concat())
+    f.command(&[&["profile", "sync"], args].concat())
         .env(
             "SSO_ACCOUNTS",
             "111111111111\tProd\n222222222222\tDev Team\n333333333333\tDev-Team!\n",
@@ -100,7 +100,7 @@ fn sync_writes_only_the_managed_block_and_is_idempotent() {
     let edited = written.replace("# my settings", "# my edited settings");
     fs::write(f.0.join("config"), &edited).unwrap();
     let output = f
-        .command(&["sync", "--yes", "--region", "ap-northeast-1"])
+        .command(&["profile", "sync", "--yes", "--region", "ap-northeast-1"])
         .env("SSO_ACCOUNTS", "111111111111\tProd\n")
         .env("SSO_ROLES", "111111111111\tReadOnly")
         .stdin(Stdio::null())
@@ -127,7 +127,7 @@ fn sync_requires_confirmation_before_any_aws_call() {
     assert_eq!(f.calls(), "");
     assert_eq!(config(&f), SYNC_CONFIG);
     assert!(
-        !f.command(&["sync", "--dry-run", "--yes"])
+        !f.command(&["profile", "sync", "--dry-run", "--yes"])
             .output()
             .unwrap()
             .status
@@ -142,7 +142,7 @@ fn sync_logs_in_to_the_sso_session_when_the_token_is_missing() {
     let cache = f.0.join(".aws/sso/cache");
     fs::create_dir_all(&cache).unwrap();
     let output = f
-        .command(&["sync", "--dry-run", "--no-browser"])
+        .command(&["profile", "sync", "--dry-run", "--no-browser"])
         .env("PROFILES", "")
         .env("AWS_PROFILE", "broken")
         .env("LOGIN_CACHE", cache.join(format!("{SESSION_CACHE}.json")))
@@ -173,7 +173,7 @@ fn sync_logs_in_to_the_sso_session_when_the_token_is_missing() {
     );
     fs::remove_file(f.0.join("calls")).unwrap();
     let output = f
-        .command(&["sync", "--dry-run"])
+        .command(&["profile", "sync", "--dry-run"])
         .env("LOGIN_STATUS", "1")
         .output()
         .unwrap();
@@ -186,7 +186,7 @@ fn sync_logs_in_to_the_sso_session_when_the_token_is_missing() {
 fn sync_retries_once_after_login_when_the_token_is_rejected() {
     let f = sync_fixture();
     let output = f
-        .command(&["sync", "--dry-run"])
+        .command(&["profile", "sync", "--dry-run"])
         .env("SSO_TOKEN", "fresh-token")
         .env(
             "LOGIN_CACHE",
@@ -209,7 +209,10 @@ fn sync_retries_once_after_login_when_the_token_is_rejected() {
 #[test]
 fn sync_explains_missing_unknown_or_ambiguous_sso_sessions() {
     let f = Fixture::new();
-    let output = f.command(&["sync", "--dry-run"]).output().unwrap();
+    let output = f
+        .command(&["profile", "sync", "--dry-run"])
+        .output()
+        .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("aws configure sso-session"));
 
@@ -219,7 +222,7 @@ fn sync_explains_missing_unknown_or_ambiguous_sso_sessions() {
     )
     .unwrap();
     let output = f
-        .command(&["sync", "--dry-run"])
+        .command(&["profile", "sync", "--dry-run"])
         .stdin(Stdio::null())
         .output()
         .unwrap();
@@ -229,7 +232,7 @@ fn sync_explains_missing_unknown_or_ambiguous_sso_sessions() {
         "{stderr}"
     );
     let output = f
-        .command(&["sync", "--dry-run", "--sso-session", "missing"])
+        .command(&["profile", "sync", "--dry-run", "--sso-session", "missing"])
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&output.stderr).contains("\"missing\" not found"));
@@ -274,7 +277,7 @@ fn sync_skips_names_defined_anywhere_outside_its_block() {
 fn sync_failures_leave_the_config_unchanged_and_log_in_at_most_once() {
     let f = sync_fixture();
     let output = f
-        .command(&["sync", "--yes"])
+        .command(&["profile", "sync", "--yes"])
         .env("SSO_TOKEN", "never-valid")
         .env("SSO_ACCOUNTS", "111111111111\tProd\n")
         .output()

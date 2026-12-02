@@ -12,7 +12,7 @@ mod tunnel;
 
 use settings::Settings;
 
-use crate::cli::AwsCommands;
+use crate::cli::{AwsCommands, AwsProfileCommands};
 use std::{io, process::Command};
 
 pub fn run(command: AwsCommands) -> io::Result<()> {
@@ -23,10 +23,6 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
     }
     let settings = Settings::load()?;
     match command {
-        AwsCommands::Whoami { profile } => {
-            print!("{}", auth::identity_with_settings(profile, &settings)?);
-            Ok(())
-        }
         AwsCommands::Logout => auth::logout(&settings),
         AwsCommands::Exec {
             profile,
@@ -45,7 +41,27 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
             },
             &settings,
         ),
-        AwsCommands::Profiles => profile::list(&settings),
+        AwsCommands::Profile { command } => match command {
+            AwsProfileCommands::List => profile::list(&settings),
+            AwsProfileCommands::Sync {
+                sso_session,
+                region,
+                dry_run,
+                yes,
+                no_browser,
+                use_device_code,
+            } => sync::run(
+                sync::Options {
+                    sso_session,
+                    region,
+                    dry_run,
+                    yes,
+                    no_browser,
+                    use_device_code,
+                },
+                &settings,
+            ),
+        },
         AwsCommands::Prompt { .. } => unreachable!("handled before loading settings"),
         AwsCommands::Sso {
             profile,
@@ -82,24 +98,6 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
                 use_device_code,
             )
         }
-        AwsCommands::Sync {
-            sso_session,
-            region,
-            dry_run,
-            yes,
-            no_browser,
-            use_device_code,
-        } => sync::run(
-            sync::Options {
-                sso_session,
-                region,
-                dry_run,
-                yes,
-                no_browser,
-                use_device_code,
-            },
-            &settings,
-        ),
         AwsCommands::Tunnel {
             profile,
             target,
@@ -121,9 +119,12 @@ pub fn run(command: AwsCommands) -> io::Result<()> {
             )
         }
         AwsCommands::Status { profile, select } => {
-            let profile =
-                profile::resolve_profile(requested_profile(profile, select, &settings), &settings)?;
-            status::run(&profile, &settings)
+            let explicit = if select {
+                Some(profile::resolve_profile(None, &settings)?)
+            } else {
+                profile
+            };
+            status::run(explicit, &settings)
         }
     }
 }

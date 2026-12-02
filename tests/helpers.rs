@@ -272,12 +272,12 @@ fn exec_login_uses_saved_defaults_for_check_login_and_command() {
 }
 
 #[test]
-fn whoami_preserves_ambient_credentials_but_explicit_profile_clears_them() {
+fn status_preserves_ambient_credentials_but_explicit_profile_clears_them() {
     let f = Fixture::new();
     f.config("aws.profile", "saved");
     for (args, expected) in [
-        (vec!["aws", "whoami"], "profile=saved key=ambient"),
-        (vec!["aws", "whoami", "dev"], "profile=dev key= region="),
+        (vec!["aws", "status"], "profile=saved key=ambient"),
+        (vec!["aws", "status", "dev"], "profile=dev key= region="),
     ] {
         fs::write(f.path("environment"), "").unwrap();
         let out = f
@@ -294,6 +294,7 @@ fn whoami_preserves_ambient_credentials_but_explicit_profile_clears_them() {
         assert!(text.contains("Account: 123456789012"));
         assert!(text.contains("assumed-role/Developer/session"));
         assert!(text.contains("Region: ap-northeast-1"));
+        assert!(text.contains("SSO expires: "));
         assert!(!text.contains("ambient"));
         assert!(
             fs::read_to_string(f.path("environment"))
@@ -304,10 +305,10 @@ fn whoami_preserves_ambient_credentials_but_explicit_profile_clears_them() {
 }
 
 #[test]
-fn whoami_failure_does_not_login_and_missing_region_is_supported() {
+fn status_failure_does_not_login_and_missing_region_is_supported() {
     let f = Fixture::new();
     let out = f
-        .command(&["aws", "whoami"])
+        .command(&["aws", "status"])
         .env("TEST_AUTH_ERROR", "SSO token expired")
         .output()
         .unwrap();
@@ -319,7 +320,7 @@ fn whoami_failure_does_not_login_and_missing_region_is_supported() {
             .contains("login")
     );
     let out = f
-        .command(&["aws", "whoami"])
+        .command(&["aws", "status"])
         .env("TEST_REGION_STATUS", "1")
         .env("TEST_REGION", "")
         .output()
@@ -587,7 +588,7 @@ fn aws_operation_uses_one_settings_snapshot() {
         "'sts get-caller-identity')\nprintf 'aws.region=changed-mid-operation\\n' > \"$TORA_HOME/config\"",
     );
     f.script("aws", &aws);
-    let text = f.ok(&["aws", "whoami"]);
+    let text = f.ok(&["aws", "status"]);
     assert!(text.contains("Region: ap-northeast-1"));
     assert!(!text.contains("changed-mid-operation"));
     assert!(
