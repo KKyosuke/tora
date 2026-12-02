@@ -9,7 +9,12 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Commands {
-    /// AWS profile selection and SSO helpers (requires AWS CLI v2)
+    /// AWS authentication, status, execution, Session Manager and profiles (requires AWS CLI v2)
+    #[command(after_help = "Workflows:\n  \
+            Auth:      tora aws sso [-s] [PROFILE]  |  tora-use [PROFILE]  |  tora aws logout\n  \
+            Inspect:   tora aws status [-s] [PROFILE]  |  tora aws prompt [-f TEMPLATE]\n  \
+            Connect:   tora aws exec [-s] [-l] -- <CMD>  |  tora aws ssm  |  tora aws tunnel\n  \
+            Profiles:  tora aws profile list  |  tora aws profile sync")]
     Aws {
         #[command(subcommand)]
         command: AwsCommands,
