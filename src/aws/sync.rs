@@ -458,7 +458,7 @@ impl Sso<'_> {
 
     fn login(&self) -> io::Result<()> {
         self.logged_in.set(true);
-        super::sso_login(
+        super::auth::sso_login(
             self.command(),
             &["--sso-session", self.session],
             &format!("sso-session {:?}", self.session),

@@ -716,11 +716,9 @@ bash scripts/check.sh              # CI・リリースと共通の検証
 - `src/cli.rs`: コマンドと引数の定義。便利コマンドは `Commands` に追加します。
 - `src/main.rs`: コマンドの実行と終了コード。
 - `src/paths.rs`: 保存先とインストール済みバイナリの判定を共通化。
-- `src/aws.rs`: AWS CLI の呼び出し、プロファイル選択、認証用シェル。
-- `src/aws/settings.rs`: 1操作ごとの設定の読み込み、認証環境と export の生成。
-- `src/aws/status.rs`: `whoami` の表示に SSO 期限を加える `aws status`。
-- `src/aws/prompt.rs`: AWS CLI を呼ばずに設定ファイルと SSO キャッシュを読む `aws prompt`。
-- `tests/aws.rs`: AWS CLI・シェルを模擬する Rust 結合テスト。
+- `src/aws.rs`: `tora aws` のディスパッチと共通エントリーポイント。
+- `src/aws/`: AWS 機能ごとのモジュール（`auth.rs`, `profile.rs`, `sso.rs`, `exec.rs`, `status.rs`, `prompt.rs`, `ssm.rs`, `tunnel.rs`, `sync.rs`, `settings.rs`, `history.rs`）。
+- `tests/aws/`: AWS CLI・シェルを模擬する機能別の Rust 結合テスト。
 - `src/config.rs` / `src/doctor.rs`: 既定値の保存と環境診断。
 - `tests/helpers.rs`: 設定・接続先確認・ログアウト・診断・更新確認の結合テスト。
 - `src/update.rs`: 埋め込みインストーラーによる自己更新。

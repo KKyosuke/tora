@@ -19,7 +19,7 @@ pub(super) const PROFILES: Store = Store {
     file: "aws-profile-history",
     label: "AWS profile",
     limit: 20,
-    valid: |profile| super::validate_profile(profile).is_ok(),
+    valid: |profile| super::profile::validate_profile(profile).is_ok(),
 };
 
 /// Session Manager targets per profile, stored as `<profile>\t<target>`.
@@ -32,7 +32,7 @@ pub(super) const INSTANCES: Store = Store {
     limit: usize::MAX,
     valid: |entry| {
         split_profile(entry).is_some_and(|(profile, target)| {
-            super::validate_profile(profile).is_ok() && super::ssm::valid_target(target)
+            super::profile::validate_profile(profile).is_ok() && super::ssm::valid_target(target)
         })
     },
 };
@@ -45,7 +45,8 @@ pub(super) const TUNNELS: Store = Store {
     limit: usize::MAX,
     valid: |entry| {
         split_profile(entry).is_some_and(|(profile, value)| {
-            super::validate_profile(profile).is_ok() && super::tunnel::parse_entry(value).is_some()
+            super::profile::validate_profile(profile).is_ok()
+                && super::tunnel::parse_entry(value).is_some()
         })
     },
 };
