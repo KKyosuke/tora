@@ -59,6 +59,33 @@ fn help_lists_available_commands() {
     let help = String::from_utf8(output.stdout).unwrap();
     assert!(help.contains("update"));
     assert!(help.contains("completion"));
+
+    let output = run(&["aws", "--help"]);
+    assert!(output.status.success());
+    let aws_help = String::from_utf8(output.stdout).unwrap();
+    let order = [
+        "sso", "logout", "status", "prompt", "exec", "ssm", "tunnel", "profile",
+    ];
+    let positions: Vec<_> = order
+        .iter()
+        .map(|name| {
+            aws_help
+                .find(&format!("  {name} "))
+                .unwrap_or_else(|| panic!("missing `{name}` in aws help:\n{aws_help}"))
+        })
+        .collect();
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "unexpected aws command order:\n{aws_help}"
+    );
+    assert!(aws_help.contains("Workflows:"));
+    assert!(aws_help.contains("tora-use"));
+
+    let output = run(&["aws", "profile", "--help"]);
+    assert!(output.status.success());
+    let profile_help = String::from_utf8(output.stdout).unwrap();
+    assert!(profile_help.contains("  list "));
+    assert!(profile_help.contains("  sync "));
 }
 
 #[test]
