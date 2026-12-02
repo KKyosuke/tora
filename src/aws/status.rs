@@ -10,10 +10,45 @@ use std::{
 // Token cache files are small; never read unbounded data from the cache directory.
 const MAX_BYTES: u64 = 64 * 1024;
 
-/// `whoami` for the selected profile plus the SSO token expiry. Never logs in.
-pub(super) fn run(profile: &str, settings: &Settings) -> io::Result<()> {
-    let make_command = || super::explicit_command(profile, settings);
+/// Identity for the active credentials (or an explicit profile) plus SSO token expiry.
+/// Never logs in. With no explicit profile, ambient credential env vars are preserved
+/// so the output reflects what `aws` actually uses.
+pub(super) fn run(explicit: Option<String>, settings: &Settings) -> io::Result<()> {
+    let profile = explicit.clone().or_else(|| settings.profile.clone());
+    if let Some(profile) = &profile {
+        super::profile::validate_profile(profile)?;
+    }
+    let make_command = || {
+        if let Some(profile) = &explicit {
+            super::explicit_command(profile, settings)
+        } else {
+            let mut command = settings.command();
+            if let Some(profile) = &profile {
+                command.env("AWS_PROFILE", profile);
+                command.env_remove("AWS_DEFAULT_PROFILE");
+            }
+            command
+        }
+    };
     let output = super::auth::caller_identity(make_command())?;
+    let Some(profile) = profile.as_deref() else {
+        if !output.status.success() {
+            return Err(io::Error::other(format!(
+                "AWS identity check failed: {}\n{}\nRun tora aws sso for missing or expired SSO credentials (or tora aws status -s to choose a profile).",
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        let report = super::auth::describe_identity(
+            "default (credential chain)",
+            &output,
+            make_command,
+            settings,
+        )?;
+        write!(io::stdout().lock(), "{report}")?;
+        return Ok(());
+    };
+
     let report = if super::auth::authenticated(profile, &output)? {
         Some(super::auth::describe_identity(
             profile,

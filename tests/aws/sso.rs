@@ -9,7 +9,7 @@ use std::{
 #[test]
 fn lists_profiles_without_duplicates_in_original_order() {
     let f = Fixture::new();
-    let output = f.command(&["profiles"]).output().unwrap();
+    let output = f.command(&["profile", "list"]).output().unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"default\ndev\n");
     assert_eq!(f.calls(), "configure\nlist-profiles\n");
@@ -340,7 +340,7 @@ fn history_is_shared_deduplicated_and_does_not_change_profiles_output() {
         0o600
     );
     assert_eq!(
-        f.command(&["profiles"]).output().unwrap().stdout,
+        f.command(&["profile", "list"]).output().unwrap().stdout,
         b"default\ndev\n"
     );
     let output = f.input(&["sso", "--export"], "1\n");

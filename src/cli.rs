@@ -95,33 +95,49 @@ pub enum InstallShell {
 
 #[derive(Subcommand)]
 pub enum AwsCommands {
-    /// Show account, ARN, user ID and region without logging in
-    Whoami {
-        /// Inspect a specific profile instead of current credentials
+    /// Log in through IAM Identity Center and open a shell with the selected profile
+    Sso {
+        /// Profile name; defaults to environment/config, otherwise a menu
         profile: Option<String>,
+        /// Select a profile interactively, ignoring environment and saved defaults
+        #[arg(long, short = 's', conflicts_with = "profile")]
+        select: bool,
+        /// Print a Bash/Zsh export statement after authentication succeeds
+        #[arg(long = "export", short = 'e', conflicts_with = "no_shell")]
+        export: bool,
+        /// Ensure authentication without opening a shell
+        #[arg(long)]
+        no_shell: bool,
+        /// Do not automatically open the browser
+        #[arg(long)]
+        no_browser: bool,
+        /// Use device-code authorization for login from another device
+        #[arg(long)]
+        use_device_code: bool,
     },
     /// Log out ALL cached AWS SSO sessions across all profiles
     Logout,
-    /// Generate ~/.aws/config profiles for every SSO account and role (shows changes first)
-    Sync {
-        /// sso-session section to use; prompts when several exist
-        #[arg(long, value_name = "NAME")]
-        sso_session: Option<String>,
-        /// Region for generated profiles (default: the session's sso_region)
-        #[arg(long, short = 'r')]
-        region: Option<String>,
-        /// Print the generated managed block without changing files
-        #[arg(long, conflicts_with = "yes")]
-        dry_run: bool,
-        /// Apply the displayed changes without prompting (required without a terminal)
-        #[arg(long, short = 'y')]
-        yes: bool,
-        /// Do not automatically open the browser when SSO login is needed
-        #[arg(long)]
-        no_browser: bool,
-        /// Use device-code authorization when SSO login is needed
-        #[arg(long)]
-        use_device_code: bool,
+    /// Show current AWS identity and SSO token expiry (does not log in)
+    Status {
+        /// Inspect a specific profile (clears conflicting credential env vars)
+        profile: Option<String>,
+        /// Select a profile interactively, ignoring environment and saved defaults
+        #[arg(long, short = 's', conflicts_with = "profile")]
+        select: bool,
+    },
+    /// Print the current profile and SSO time left for a shell prompt (fast, never fails)
+    #[command(
+        long_about = "Print the current profile and SSO time left for a shell prompt.\n\n\
+            Uses AWS_PROFILE, AWS_DEFAULT_PROFILE or the saved aws.profile and reads \
+            the AWS config file and SSO token cache directly, without AWS CLI or the network. \
+            Prints nothing when no profile is set and never writes to stderr or fails.\n\n\
+            Time left is like 52m or 3h 13m, or `expired` once the SSO token has expired \
+            (as in `tora aws status`)."
+    )]
+    Prompt {
+        /// Output template with {profile} and {remaining} (empty when unknown)
+        #[arg(long, short = 'f', value_name = "TEMPLATE")]
+        format: Option<String>,
     },
     /// Run a command with a profile's credentials (logs in only with --login)
     Exec {
@@ -142,42 +158,6 @@ pub enum AwsCommands {
         /// Command and arguments, after -- (executed without a shell)
         #[arg(last = true, required = true, num_args = 1..)]
         command: Vec<std::ffi::OsString>,
-    },
-    /// Print the current profile and SSO time left for a shell prompt (fast, never fails)
-    #[command(
-        long_about = "Print the current profile and SSO time left for a shell prompt.\n\n\
-            Uses AWS_PROFILE, AWS_DEFAULT_PROFILE or the saved aws.profile and reads \
-            the AWS config file and SSO token cache directly, without AWS CLI or the network. \
-            Prints nothing when no profile is set and never writes to stderr or fails.\n\n\
-            Time left is like 52m or 3h 13m, or `expired` once the SSO token has expired \
-            (as in `tora aws status`)."
-    )]
-    Prompt {
-        /// Output template with {profile} and {remaining} (empty when unknown)
-        #[arg(long, short = 'f', value_name = "TEMPLATE")]
-        format: Option<String>,
-    },
-    /// List configured profiles using AWS CLI's configuration resolution
-    Profiles,
-    /// Log in through IAM Identity Center and open a shell with the selected profile
-    Sso {
-        /// Profile name; defaults to environment/config, otherwise a menu
-        profile: Option<String>,
-        /// Select a profile interactively, ignoring environment and saved defaults
-        #[arg(long, short = 's', conflicts_with = "profile")]
-        select: bool,
-        /// Print a Bash/Zsh export statement after authentication succeeds
-        #[arg(long = "export", short = 'e', conflicts_with = "no_shell")]
-        export: bool,
-        /// Ensure authentication without opening a shell
-        #[arg(long)]
-        no_shell: bool,
-        /// Do not automatically open the browser
-        #[arg(long)]
-        no_browser: bool,
-        /// Use device-code authorization for login from another device
-        #[arg(long)]
-        use_device_code: bool,
     },
     /// Start a Session Manager session on an instance (requires session-manager-plugin)
     Ssm {
@@ -219,13 +199,37 @@ pub enum AwsCommands {
         #[arg(long)]
         use_device_code: bool,
     },
-    /// Show whoami for a profile plus its SSO token expiry (does not log in)
-    Status {
-        /// Profile name; defaults to AWS_PROFILE, AWS_DEFAULT_PROFILE or aws.profile, otherwise a menu
-        profile: Option<String>,
-        /// Select a profile interactively, ignoring environment and saved defaults
-        #[arg(long, short = 's', conflicts_with = "profile")]
-        select: bool,
+    /// List or sync AWS profiles in ~/.aws/config
+    Profile {
+        #[command(subcommand)]
+        command: AwsProfileCommands,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum AwsProfileCommands {
+    /// List configured profiles using AWS CLI's configuration resolution
+    List,
+    /// Generate ~/.aws/config profiles for every SSO account and role (shows changes first)
+    Sync {
+        /// sso-session section to use; prompts when several exist
+        #[arg(long, value_name = "NAME")]
+        sso_session: Option<String>,
+        /// Region for generated profiles (default: the session's sso_region)
+        #[arg(long, short = 'r')]
+        region: Option<String>,
+        /// Print the generated managed block without changing files
+        #[arg(long, conflicts_with = "yes")]
+        dry_run: bool,
+        /// Apply the displayed changes without prompting (required without a terminal)
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Do not automatically open the browser when SSO login is needed
+        #[arg(long)]
+        no_browser: bool,
+        /// Use device-code authorization when SSO login is needed
+        #[arg(long)]
+        use_device_code: bool,
     },
 }
 
@@ -332,6 +336,48 @@ mod tests {
     }
 
     #[test]
+    fn aws_profile_subcommands_replace_legacy_commands() {
+        assert!(matches!(
+            Cli::try_parse_from(["tora", "aws", "profile", "list"])
+                .unwrap()
+                .command,
+            Commands::Aws {
+                command: AwsCommands::Profile {
+                    command: AwsProfileCommands::List
+                }
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "tora",
+                "aws",
+                "profile",
+                "sync",
+                "-r",
+                "ap-northeast-1",
+                "-y"
+            ])
+            .unwrap()
+            .command,
+            Commands::Aws {
+                command: AwsCommands::Profile {
+                    command: AwsProfileCommands::Sync {
+                        region: Some(r),
+                        yes: true,
+                        ..
+                    }
+                }
+            } if r == "ap-northeast-1"
+        ));
+        for removed in ["profiles", "sync", "whoami"] {
+            assert!(
+                Cli::try_parse_from(["tora", "aws", removed]).is_err(),
+                "{removed}"
+            );
+        }
+    }
+
+    #[test]
     fn short_options_parse_across_subcommands() {
         assert!(matches!(
             Cli::try_parse_from(["tora", "doctor", "-p", "dev"])
@@ -359,18 +405,6 @@ mod tests {
                     yes: true,
                 }
             } if p == std::path::Path::new("/tmp/tora.zsh")
-        ));
-        assert!(matches!(
-            Cli::try_parse_from(["tora", "aws", "sync", "-r", "ap-northeast-1", "-y"])
-                .unwrap()
-                .command,
-            Commands::Aws {
-                command: AwsCommands::Sync {
-                    region: Some(r),
-                    yes: true,
-                    ..
-                }
-            } if r == "ap-northeast-1"
         ));
         assert!(matches!(
             Cli::try_parse_from(["tora", "aws", "exec", "-sl", "--", "env"])

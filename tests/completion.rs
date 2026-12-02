@@ -289,7 +289,9 @@ fn profile_request_lists_profiles_only_before_the_command_separator() {
         &["aws", "exec", "default", "--"],
         &["aws", "exec", "default", "--", "aws", "sso"],
         &["aws", "sso", "default"],
-        &["aws", "profiles"],
+        &["aws", "profile"],
+        &["aws", "profile", "list"],
+        &["aws", "profile", "sync"],
         &["aws"],
         &[],
     ] {
@@ -344,7 +346,9 @@ printf '%s\n' "${COMPREPLY[@]}""#;
     );
     assert_eq!(complete("tora aws exec de"), "default\ndev\\ admin\n");
     assert!(complete("tora aws sso --no-b").contains("--no-browser"));
-    assert!(complete("tora aws ").contains("profiles\nsso"));
+    let aws_subcommands = complete("tora aws ");
+    assert!(aws_subcommands.contains("profile") && aws_subcommands.contains("sso"));
+    assert!(complete("tora aws profile ").contains("list\nsync"));
     assert!(!complete("tora aws exec default -- de").contains("default"));
     assert!(!f.path("injected").exists());
 }
