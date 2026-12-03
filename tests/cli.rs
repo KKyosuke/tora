@@ -110,6 +110,9 @@ fn generates_completion_for_supported_shells() {
         let script = String::from_utf8(output.stdout).unwrap();
         assert!(script.contains("tora"));
         assert!(script.contains("update"));
+        if matches!(shell, "bash" | "zsh") {
+            assert!(script.contains("_tora_dynamic"), "{shell}");
+        }
     }
 }
 

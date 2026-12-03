@@ -17,8 +17,11 @@ fn status_shows_identity_and_sso_session_expiry_without_leaking_tokens() {
         START_URL_CACHE,
         r#"{"accessToken": "secret-legacy-token", "expiresAt": "2000-01-01T00:00:00Z"}"#,
     );
+    let workdir = f.0.join("workdir");
+    fs::create_dir(&workdir).unwrap();
     let output = f
         .command(&["status", "dev"])
+        .current_dir(&workdir)
         .env("CHECK_STATUS", "0")
         .env("SSO_SESSION", "abc")
         .env("SSO_START_URL", START_URL)

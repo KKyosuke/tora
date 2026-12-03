@@ -149,3 +149,16 @@ fn save(key: ConfigKey, value: Option<String>) -> io::Result<()> {
     println!("Saved {}", path.display());
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_skips_blank_and_comment_lines() {
+        let parsed =
+            parse("\n# aws.profile=ignored\n   \naws.profile=dev\naws.region=us-east-1\n").unwrap();
+        assert_eq!(parsed.profile.as_deref(), Some("dev"));
+        assert_eq!(parsed.region.as_deref(), Some("us-east-1"));
+    }
+}

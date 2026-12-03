@@ -49,13 +49,16 @@ fn remaining(profile: &str, now: i64) -> Option<String> {
     let key = profile_value(&config, profile, "sso_session")
         .or_else(|| profile_value(&config, profile, "sso_start_url"))?;
     let expiry = status::cached_expiry(key)?;
-    let seconds = expiry.epoch - now;
-    Some(match seconds {
+    Some(format_remaining(expiry.epoch - now))
+}
+
+fn format_remaining(seconds: i64) -> String {
+    match seconds {
         ..=0 => "expired".into(),
         // `less than 1m` is too long for a prompt.
         1..60 => "<1m".into(),
         _ => status::duration(seconds),
-    })
+    }
 }
 
 /// AWS_CONFIG_FILE (with `~` expanded, like AWS CLI) or `~/.aws/config`.
@@ -261,5 +264,32 @@ sso_session = rejected
         );
         assert_eq!(expand("{profile}", "{remaining}", "52m"), "{remaining}");
         assert_eq!(expand("aws:{profile}{remaining}", "dev", ""), "aws:dev");
+    }
+
+    #[test]
+    fn format_remaining_handles_expired_subminute_and_durations() {
+        assert_eq!(format_remaining(-1), "expired");
+        assert_eq!(format_remaining(0), "expired");
+        assert_eq!(format_remaining(1), "<1m");
+        assert_eq!(format_remaining(59), "<1m");
+        assert_eq!(format_remaining(60), "1m");
+        assert_eq!(format_remaining(3660), "1h 1m");
+    }
+
+    #[test]
+    fn profile_value_skips_comment_headers_and_keys() {
+        let config = "\
+  [profile dev]
+# comment = ignored
+; [profile other]
+  sso_session = right
+";
+        assert_eq!(profile_value(config, "dev", "sso_session"), Some("right"));
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config");
+        let padded = format!("{}{config}", "#".repeat(4096) + "\n");
+        std::fs::write(&file, &padded).unwrap();
+        let loaded = status::read_small(&file, MAX_CONFIG_BYTES).unwrap();
+        assert_eq!(profile_value(&loaded, "dev", "sso_session"), Some("right"));
     }
 }

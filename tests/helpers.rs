@@ -624,3 +624,60 @@ fn doctor_flags_a_loader_without_tora_use_until_install_updates_it() {
     let text = String::from_utf8_lossy(&f.run(&["doctor"]).stdout).into_owned();
     assert!(text.contains("[OK] Completion"), "{text}");
 }
+
+#[test]
+fn config_load_rejects_broken_symlink_and_directory() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.path("tora")).unwrap();
+    std::os::unix::fs::symlink(f.path("does-not-exist"), f.path("tora/config")).unwrap();
+    assert!(!f.run(&["config"]).status.success());
+
+    fs::remove_file(f.path("tora/config")).unwrap();
+    fs::create_dir(f.path("tora/config")).unwrap();
+    assert!(!f.run(&["config"]).status.success());
+}
+
+#[test]
+fn doctor_checks_hash_tools_and_aws_cli_version_status() {
+    let f = Fixture::new();
+    // Create a minimal PATH containing all required tools except sha256sum/shasum.
+    let minimal = f.path("minimal-bin");
+    fs::create_dir(&minimal).unwrap();
+    for tool in [
+        "bash", "curl", "tar", "awk", "mktemp", "wc", "tr", "cat", "chmod", "mv", "mkdir", "rmdir",
+        "rm", "uname",
+    ] {
+        let p = minimal.join(tool);
+        fs::write(&p, "#!/bin/sh\n").unwrap();
+        fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out = f
+        .command(&["doctor"])
+        .env("PATH", &minimal)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("[WARN] Update tools:"), "{text}");
+
+    // Adding shasum alone (without sha256sum) satisfies Update tools.
+    let shasum = minimal.join("shasum");
+    fs::write(&shasum, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(shasum, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = f
+        .command(&["doctor"])
+        .env("PATH", &minimal)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("[OK] Update tools:"), "{text}");
+
+    // AWS CLI exiting non-zero must fail even if stdout prints aws-cli/2.x.
+    f.script("aws", "#!/bin/sh\nprintf 'aws-cli/2.15.0\\n'\nexit 1\n");
+    let text = String::from_utf8_lossy(&f.run(&["doctor"]).stdout).into_owned();
+    assert!(text.contains("[WARN] AWS CLI:"), "{text}");
+
+    // AWS CLI v1 must also fail even with exit status 0.
+    f.script("aws", "#!/bin/sh\nprintf 'aws-cli/1.30.0\\n'\nexit 0\n");
+    let text = String::from_utf8_lossy(&f.run(&["doctor"]).stdout).into_owned();
+    assert!(text.contains("[WARN] AWS CLI:"), "{text}");
+}

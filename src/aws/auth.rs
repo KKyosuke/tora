@@ -107,8 +107,8 @@ pub(super) fn sso_login(
     Ok(())
 }
 
-// With no explicit argument, preserve ambient credentials: whoami must describe
-// the actual identity, including environment credentials that override profiles.
+// With no explicit argument, preserve ambient credentials: identity checks must
+// describe the actual identity, including environment credentials that override profiles.
 pub(super) fn identity_with_settings(
     explicit: Option<String>,
     settings: &Settings,
@@ -165,7 +165,7 @@ pub(super) fn caller_identity(mut command: Command) -> io::Result<Output> {
         .map_err(aws_error)
 }
 
-/// Formats a successful `caller_identity` output as the whoami report.
+/// Formats a successful `caller_identity` output as the status/identity report.
 pub(super) fn describe_identity(
     profile: &str,
     output: &Output,
@@ -200,4 +200,96 @@ pub(super) fn describe_identity(
         "Profile: {profile}\nAccount: {}\nARN: {}\nUser ID: {}\nRegion: {region}\n",
         fields[0], fields[1], fields[2]
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(unix)]
+    use std::os::unix::process::ExitStatusExt;
+
+    #[cfg(unix)]
+    fn output(code: i32, stdout: &str, stderr: &str) -> Output {
+        Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: stderr.as_bytes().to_vec(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn authenticated_distinguishes_sso_expiry_from_unrelated_errors() {
+        assert!(authenticated("dev", &output(0, "", "")).unwrap());
+        for expired in [
+            "Error loading SSO Token: Token for dev does not exist",
+            "An error occurred (ExpiredTokenException) when calling GetRoleCredentials",
+            "An error occurred (InvalidGrantException) when calling CreateToken",
+            "An error occurred (UnauthorizedException) when calling GetRoleCredentials",
+        ] {
+            assert!(
+                !authenticated("dev", &output(255, "", expired)).unwrap(),
+                "{expired}"
+            );
+        }
+        // Partial matches must not open a browser login loop.
+        for unrelated in [
+            "Error loading SSO Token: permission denied",
+            "An error occurred (UnauthorizedException) when calling ListBuckets",
+            "Could not connect to endpoint",
+        ] {
+            assert!(
+                authenticated("dev", &output(255, "", unrelated)).is_err(),
+                "{unrelated}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn describe_identity_rejects_malformed_sts_and_region_errors() {
+        let settings = Settings {
+            profile: Some("dev".into()),
+            region: Some("ap-northeast-1".into()),
+        };
+        let unused = || Command::new("/nonexistent");
+        for malformed in [
+            "123456789012\tarn",
+            "123456789012\t\tuser",
+            "123456789012\tNone\tuser",
+        ] {
+            assert!(
+                describe_identity("dev", &output(0, malformed, ""), unused, &settings).is_err(),
+                "{malformed:?}"
+            );
+        }
+
+        let no_region = Settings::default();
+        let valid = output(0, "123456789012\tarn:aws:sts::1:role/a\tUSER1\n", "");
+        // Exit code 1 with stderr is a real CLI error, not an unset region.
+        let err = describe_identity(
+            "dev",
+            &valid,
+            || {
+                let mut cmd = Command::new("/bin/sh");
+                cmd.args(["-c", "echo broken >&2; exit 1", "--"]);
+                cmd
+            },
+            &no_region,
+        );
+        assert!(err.is_err());
+
+        // Non-1 exit code even with empty stderr is also a CLI error.
+        let err = describe_identity(
+            "dev",
+            &valid,
+            || {
+                let mut cmd = Command::new("/bin/sh");
+                cmd.args(["-c", "exit 2", "--"]);
+                cmd
+            },
+            &no_region,
+        );
+        assert!(err.is_err());
+    }
 }

@@ -187,3 +187,71 @@ pub(super) fn recent_profiles() -> Vec<String> {
 pub(super) fn remember(profile: &str) {
     PROFILES.remember(profile);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validators_require_both_valid_profile_and_value() {
+        assert!((INSTANCES.valid)("dev\ti-01234567"));
+        assert!(!(INSTANCES.valid)("dev\t-invalid"));
+        assert!(!(INSTANCES.valid)("\x00\ti-01234567"));
+
+        assert!((TUNNELS.valid)("dev\ti-01234567\tdb.internal:5432"));
+        assert!(!(TUNNELS.valid)("dev\ti-01234567\tinvalid"));
+        assert!(!(TUNNELS.valid)("\x00\ti-01234567\tdb.internal:5432"));
+    }
+
+    #[test]
+    fn read_enforces_size_limit_validation_and_deduplication() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+
+        // Valid and invalid lines mixed with duplicates.
+        fs::write(&path, "dev\n\ndev\nprod\n\x07bad\nprod\n").unwrap();
+        assert_eq!(PROFILES.read(&path), vec!["dev", "prod"]);
+
+        // Exact MAX_BYTES is accepted; MAX_BYTES + 1 is ignored.
+        let exact = "a".repeat(MAX_BYTES as usize - 1) + "\n";
+        assert_eq!(exact.len() as u64, MAX_BYTES);
+        fs::write(&path, &exact).unwrap();
+        assert_eq!(PROFILES.read(&path).len(), 1);
+
+        let too_large = "a".repeat(MAX_BYTES as usize) + "\n";
+        assert_eq!(too_large.len() as u64, MAX_BYTES + 1);
+        fs::write(&path, &too_large).unwrap();
+        assert!(PROFILES.read(&path).is_empty());
+    }
+
+    #[test]
+    fn save_drops_oldest_entries_above_max_bytes_and_rejects_oversized_single_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history");
+
+        // Existing entry + new entry exceed MAX_BYTES -> oldest is dropped, newest is kept.
+        let half = (MAX_BYTES as usize / 2) + 100;
+        let old = "o".repeat(half);
+        let new = "n".repeat(half);
+        fs::write(&path, format!("{old}\n")).unwrap();
+        PROFILES.save(&path, &new, |_, _| true).unwrap();
+        assert_eq!(PROFILES.read(&path), vec![new.clone()]);
+
+        // Exactly MAX_BYTES (old + "\n" + new + "\n" == MAX_BYTES) keeps both entries.
+        let a = "a".repeat(MAX_BYTES as usize / 2 - 1);
+        let b = "b".repeat(MAX_BYTES as usize / 2 - 1);
+        assert_eq!((a.len() + 1 + b.len() + 1) as u64, MAX_BYTES);
+        fs::write(&path, format!("{a}\n")).unwrap();
+        PROFILES.save(&path, &b, |_, _| true).unwrap();
+        assert_eq!(PROFILES.read(&path), vec![b, a]);
+
+        // A single entry exceeding MAX_BYTES is rejected.
+        let huge = "h".repeat(MAX_BYTES as usize);
+        assert!(PROFILES.save(&path, &huge, |_, _| true).is_err());
+
+        // A single entry fitting in exactly MAX_BYTES (len + '\n' == MAX_BYTES) succeeds.
+        let exact = "e".repeat(MAX_BYTES as usize - 1);
+        PROFILES.save(&path, &exact, |_, _| true).unwrap();
+        assert_eq!(PROFILES.read(&path), vec![exact]);
+    }
+}
