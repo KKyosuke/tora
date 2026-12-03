@@ -338,5 +338,36 @@ fn sync_keeps_crlf_files_in_crlf() {
     let output = sync(&f, &["--yes"]);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("only line endings change"), "{stderr}");
+    assert!(stderr.contains("with CRLF"), "{stderr}");
     assert_eq!(config(&f), converted);
+}
+
+#[test]
+fn sync_rejects_malformed_account_ids_and_empty_home() {
+    for bad_accounts in ["12345\tShort\n", "12345678901a\tAlpha\n"] {
+        let f = sync_fixture();
+        let output = f
+            .command(&["profile", "sync", "--dry-run"])
+            .env("SSO_ACCOUNTS", bad_accounts)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{bad_accounts:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("unexpected aws sso list-accounts response"),
+            "{bad_accounts:?}"
+        );
+    }
+
+    let f = sync_fixture();
+    let output = f
+        .command(&["profile", "sync", "--dry-run"])
+        .env("HOME", "")
+        .env_remove("AWS_CONFIG_FILE")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("HOME is required"));
 }

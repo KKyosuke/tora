@@ -262,12 +262,23 @@ mod tests {
             BEGIN.to_owned(),
             END.to_owned(),
             format!("{END}\n{BEGIN}"),
+            format!("before\n{END}\n{BEGIN}\nafter\n"),
             format!("{BEGIN}\n{END}\n{BEGIN}\n{END}"),
             format!("echo '{BEGIN}\n{END}'"),
+            format!("{BEGIN}\ninline{END}\n"),
             format!("{BEGIN}{END}"),
         ] {
             assert!(block_range(&text, BEGIN, END).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn read_distinguishes_absent_file_from_other_io_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(read(&dir.path().join("missing")).unwrap(), None);
+        // Reading a directory fails with a non-NotFound error and must not fall into the NotFound branch.
+        let err = read(dir.path()).unwrap_err();
+        assert!(!err.to_string().contains("broken symlink"), "{err}");
     }
 
     #[test]
@@ -310,6 +321,23 @@ mod tests {
             "  ...\n  3\n- 4\n+ four\n  5\n  ...\n"
         );
         assert_eq!(diff("", "a\n", 2), "+ a\n");
+        assert_eq!(diff("a\n", "", 2), "- a\n");
         assert_eq!(diff("same\n", "same\n", 2), "  ...\n");
+        // Multi-line LCS with both insertions and deletions.
+        assert_eq!(
+            diff("a\nb\nc\nd\ne\n", "a\nx\ny\nc\ne\n", 1),
+            "  a\n- b\n+ x\n+ y\n  c\n- d\n  e\n"
+        );
+        assert_eq!(diff("a\nb\nc\nd\n", "a\nd\n", 1), "  a\n- b\n- c\n  d\n");
+        assert_eq!(diff("x\na\nb\n", "a\nb\n", 1), "- x\n  a\n  ...\n");
+        assert_eq!(diff("a\nb\n", "x\na\nb\n", 1), "+ x\n  a\n  ...\n");
+        assert_eq!(
+            diff("p\na\nb\nc\n", "a\nb\np\nc\n", 2),
+            "- p\n  a\n  b\n+ p\n  c\n"
+        );
+        assert_eq!(
+            diff("a\nb\np\nc\n", "p\na\nb\nc\n", 2),
+            "+ p\n  a\n  b\n- p\n  c\n"
+        );
     }
 }

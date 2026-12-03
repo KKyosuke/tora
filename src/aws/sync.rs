@@ -590,7 +590,12 @@ fn input_dir() -> io::Result<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
     }
-    for entry in fs::read_dir(&dir)?.flatten() {
+    cleanup_stale_inputs(&dir)?;
+    Ok(dir)
+}
+
+fn cleanup_stale_inputs(dir: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(dir)?.flatten() {
         let stale = entry
             .metadata()
             .and_then(|m| m.modified())
@@ -604,7 +609,7 @@ fn input_dir() -> io::Result<PathBuf> {
             let _ = fs::remove_file(entry.path());
         }
     }
-    Ok(dir)
+    Ok(())
 }
 
 /// The cached access token for an sso-session while it stays valid for ten
@@ -612,11 +617,15 @@ fn input_dir() -> io::Result<PathBuf> {
 /// secret: never print or log it.
 fn access_token(session: &str) -> Option<String> {
     let content = status::read_cache(session)?;
-    let expires = status::parse_timestamp(status::json_string(&content, "expiresAt")?)?;
-    if expires <= status::now() + 600 {
+    parse_access_token(&content, status::now())
+}
+
+fn parse_access_token(content: &str, now: i64) -> Option<String> {
+    let expires = status::parse_timestamp(status::json_string(content, "expiresAt")?)?;
+    if expires <= now + 600 {
         return None;
     }
-    let token = status::json_string(&content, "accessToken")?;
+    let token = status::json_string(content, "accessToken")?;
     // json_string rejects escapes, so the token is safe to embed in JSON.
     (!token.is_empty() && !token.chars().any(char::is_control)).then(|| token.to_owned())
 }
@@ -736,5 +745,90 @@ mod tests {
         assert!(check_region("us east").is_err());
         assert!(!valid_role("Admin\nx"));
         assert!(valid_role("AWSReservedSSO_Admin+x=1,a.b@c-d"));
+    }
+
+    #[test]
+    fn sections_ignore_comment_headers_and_keys() {
+        let text = "\
+# [profile Commented]
+; [sso-session fake]
+[profile Real]
+# region = ignored
+region = us-east-1
+";
+        assert_eq!(config_profiles(text), BTreeSet::from(["Real".to_owned()]));
+        assert!(sessions(text).is_empty());
+    }
+
+    #[test]
+    fn cleanup_stale_inputs_removes_only_old_prefixed_files() {
+        use std::time::{Duration, SystemTime};
+
+        let dir = tempfile::tempdir().unwrap();
+        let old_req = dir.path().join(format!("{INPUT_PREFIX}old"));
+        let exact_req = dir.path().join(format!("{INPUT_PREFIX}boundary"));
+        let fresh_req = dir.path().join(format!("{INPUT_PREFIX}fresh"));
+        let old_other = dir.path().join("other-old");
+
+        for path in [&old_req, &exact_req, &fresh_req, &old_other] {
+            fs::write(path, "{}").unwrap();
+        }
+        let now = SystemTime::now();
+        fs::File::options()
+            .write(true)
+            .open(&old_req)
+            .unwrap()
+            .set_modified(now - Duration::from_secs(700))
+            .unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&exact_req)
+            .unwrap()
+            .set_modified(now - Duration::from_secs(500))
+            .unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&old_other)
+            .unwrap()
+            .set_modified(now - Duration::from_secs(700))
+            .unwrap();
+
+        cleanup_stale_inputs(dir.path()).unwrap();
+        assert!(!old_req.exists());
+        assert!(exact_req.exists());
+        assert!(fresh_req.exists());
+        assert!(old_other.exists());
+    }
+
+    #[test]
+    fn parse_access_token_requires_ten_minutes_remaining_and_safe_token() {
+        let token_at = |expires_at: &str, token: &str| {
+            format!(r#"{{"expiresAt": "{expires_at}", "accessToken": "{token}"}}"#)
+        };
+        let now = status::parse_timestamp("2026-01-01T00:00:00Z").unwrap();
+        // Expiring in 5 minutes (<= 10m buffer) must be refreshed.
+        assert_eq!(
+            parse_access_token(&token_at("2026-01-01T00:05:00Z", "tok"), now),
+            None
+        );
+        // Expiring in exactly 10 minutes must still be refreshed.
+        assert_eq!(
+            parse_access_token(&token_at("2026-01-01T00:10:00Z", "tok"), now),
+            None
+        );
+        // Valid for 11 minutes is accepted.
+        assert_eq!(
+            parse_access_token(&token_at("2026-01-01T00:11:00Z", "tok"), now),
+            Some("tok".into())
+        );
+        // Empty or control-character tokens are rejected.
+        assert_eq!(
+            parse_access_token(&token_at("2026-01-01T01:00:00Z", ""), now),
+            None
+        );
+        assert_eq!(
+            parse_access_token(&token_at("2026-01-01T01:00:00Z", "bad\ntok"), now),
+            None
+        );
     }
 }

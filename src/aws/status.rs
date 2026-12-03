@@ -266,8 +266,18 @@ pub(super) fn parse_timestamp(text: &str) -> Option<i64> {
             if zone.len() != 6 || zone.as_bytes()[3] != b':' {
                 return None;
             }
-            let hours: i64 = zone[1..3].parse().ok()?;
-            let minutes: i64 = zone[4..6].parse().ok()?;
+            let offset_part = |range: std::ops::Range<usize>| -> Option<i64> {
+                let digits = &zone[range];
+                digits
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+                    .then(|| digits.parse().ok())?
+            };
+            let hours = offset_part(1..3)?;
+            let minutes = offset_part(4..6)?;
+            if hours > 23 || minutes > 59 {
+                return None;
+            }
             sign * (hours * 3600 + minutes * 60)
         }
     };
@@ -349,6 +359,7 @@ mod tests {
     #[test]
     fn timestamps_accept_aws_cli_formats_only() {
         assert_eq!(parse_timestamp("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_timestamp("1970-01-01T23:59:60Z"), Some(86_400));
         assert_eq!(parse_timestamp("2024-02-29T12:34:56Z"), Some(1_709_210_096));
         assert_eq!(
             parse_timestamp("2024-02-29T12:34:56UTC"),
@@ -362,6 +373,11 @@ mod tests {
             parse_timestamp("2024-02-29T21:34:56+09:00"),
             Some(1_709_210_096)
         );
+        assert_eq!(
+            parse_timestamp("2024-02-29T07:04:56-05:30"),
+            Some(1_709_210_096)
+        );
+        assert_eq!(parse_timestamp("1970-01-01T23:59:59+23:59"), Some(59));
         for invalid in [
             "",
             "2024-02-29",
@@ -370,9 +386,33 @@ mod tests {
             "2024-02-29 12:34:56Z",
             "+024-02-29T12:34:56Z",
             "2024-02-29T12:34:56Zjunk",
+            "2024-02-29T24:00:00Z",
+            "2024-02-29T25:00:00Z",
+            "2024-02-29T00:60:00Z",
+            "2024-02-29T00:61:00Z",
+            "2024-02-29T00:00:61Z",
+            "2024-02-29T00:00:62Z",
+            "2024-02-29T00:00:00+0900",
+            "2024-02-29T00:00:00+09x00",
+            "2024-02-29T00:00:00+24:00",
+            "2024-02-29T00:00:00+00:60",
+            "2024-02-29T00:00:00+-5:+9",
         ] {
             assert_eq!(parse_timestamp(invalid), None, "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn read_small_enforces_exact_byte_limit_and_regular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cache.json");
+        fs::write(&file, "12345").unwrap();
+        assert_eq!(read_small(&file, 5), Some("12345".into()));
+        assert_eq!(read_small(&file, 4), None);
+        assert_eq!(read_small(dir.path(), 1024), None);
+        let medium = "x".repeat(2048);
+        fs::write(&file, &medium).unwrap();
+        assert_eq!(read_small(&file, MAX_BYTES), Some(medium));
     }
 
     #[test]

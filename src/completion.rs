@@ -525,6 +525,7 @@ pub fn diagnose() -> io::Result<String> {
         io::Error::other("could not detect Bash/Zsh; check SHELL or configure completion manually")
     })?;
     let home = env::var_os("HOME")
+        .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::other("HOME is required"))?;
     for file in startup_files(shell, &home)? {
@@ -576,6 +577,16 @@ mod tests {
     }
 
     #[test]
+    fn detects_unmanaged_tora_completion_lines_only() {
+        assert!(unmanaged("source <(tora completion zsh)"));
+        assert!(unmanaged("compdef _tora tora"));
+        assert!(unmanaged("complete -F custom tora"));
+        assert!(!unmanaged("# source <(tora completion zsh)"));
+        assert!(!unmanaged("echo tora"));
+        assert!(!unmanaged("complete -F _other other"));
+    }
+
+    #[test]
     fn completes_profiles_only_where_a_profile_is_expected() {
         let at = |words: &[&str]| {
             completes_profile(&words.iter().map(OsString::from).collect::<Vec<_>>())
@@ -604,6 +615,7 @@ mod tests {
             &["aws", "profile", "list"],
             &["aws", "profile", "sync"],
             &["aws", "sso", "dev"],
+            &["aws", "sso", "-"],
             &["aws", "exec", "dev"],
             &["aws", "exec", "--"],
             &["aws", "exec", "dev", "--"],
